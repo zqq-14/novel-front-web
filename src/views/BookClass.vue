@@ -267,6 +267,7 @@ export default {
       state.searchCondition.keyword = key;
       state.searchCondition.pageSize = 10;
       loadCategoryList(0);
+      search();
     });
 
     const search = async () => {
