@@ -48,7 +48,15 @@
                           <Loading />
                         </el-icon>
                       </el-button>
-
+                      <!-- 增加停止生成按钮 -->
+                      <el-button
+                          v-if="generating"
+                          type="danger"
+                          size="small"
+                          @click="stopAI"
+                      >
+                        停止生成
+                      </el-button>
                       <!-- 参数输入对话框 -->
                       <el-dialog
                         v-model="dialogVisible"
@@ -183,7 +191,12 @@ import "@/assets/styles/book.css";
 import { reactive, toRefs, computed, ref } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { ElMessage} from "element-plus";
-import { publishChapter, aiGenerate } from "@/api/author";
+import {
+  publishChapter,
+  aiGenerateStream
+} from "@/api/author";
+
+import { onBeforeUnmount } from "vue";
 import AuthorHeader from "@/components/author/Header.vue";
 export default {
   name: "authorChapterAdd",
@@ -194,7 +207,8 @@ export default {
     const route = useRoute();
     const router = useRouter();
     const editor = ref(null);
-
+// 用于取消AI生成请求
+    const abortController = ref(null);
     const state = reactive({
       bookId: route.query.id,
       chapter: { chapterName: "", chapterContent: "", isVip: 0 },
@@ -284,53 +298,122 @@ export default {
       }
     };
 
-    const typewriterEffect = (text) => {
-      return new Promise((resolve) => {
-        let index = 0;
-        const typing = setInterval(() => {
-          if (index < text.length) {
-            state.chapter.chapterContent += text.charAt(index);
-            index++;
-            // 自动滚动到底部
-            editor.scrollTop = editor.scrollHeight;
-          } else {
-            clearInterval(typing);
-            resolve();
-          }
-        }, 20);
-      });
-    };
 
-    const handleAI = async (action) => {    
+
+    const handleAI = async (action) => {
+
+      // 防止重复点击
+      if (state.generating) {
+        return;
+      }
 
       try {
-        state.generating = true
-        
+
+        state.generating = true;
+
+        // 创建取消控制器
+        abortController.value = new AbortController();
+
+        // 准备请求参数
         const params = {
           text: state.selectedText
+        };
+
+        if (action === 'expand' ||
+            action === 'condense') {
+
+          params.ratio = state.ratio;
         }
 
-        // 添加参数
-        if (action === 'expand' || action === 'condense') {
-          params.ratio = state.ratio
-        }
         if (action === 'continue') {
-          params.length = state.length
+
+          params.length = state.length;
         }
 
-        const response = await aiGenerate(action,params)
+        // 添加AI生成内容标记
+        state.chapter.chapterContent +=
+            '\n\n【AI生成内容】';
 
-        // 在原有内容后追加生成内容，并实现打字效果
-        const newContent = `\n\n【AI生成内容】${response.data}`;
+        // 开始真正的流式请求
+        await aiGenerateStream(
+
+            action,
+
+            params,
+
+            abortController.value.signal,
+
+            // 每收到一段AI内容，就执行一次
+            (chunk) => {
+
+              // 实时追加到章节内容
+              state.chapter.chapterContent += chunk;
+
+              // 自动滚动到文本框底部
+              if (editor.value) {
+
+                editor.value.scrollTop =
+                    editor.value.scrollHeight;
+
+              }
+
+            }
+        );
+
+        // 生成结束，清除选中状态
         state.hasSelection = false;
+
         state.selectedText = '';
-        await typewriterEffect(newContent);
+
+        ElMessage.success('AI生成完成');
+
       } catch (error) {
-        ElMessage.error("AI生成失败：" + error.message);
+
+        if (error.name === 'AbortError') {
+
+          ElMessage.info('已停止AI生成');
+
+        } else {
+
+          ElMessage.error(
+              'AI生成失败：' + error.message
+          );
+
+        }
+
       } finally {
+
         state.generating = false;
+
+        abortController.value = null;
+
       }
     };
+
+
+// 停止AI生成
+    const stopAI = () => {
+
+      if (abortController.value) {
+
+        abortController.value.abort();
+
+      }
+
+    };
+
+
+// 页面销毁时，自动取消正在进行的请求
+    onBeforeUnmount(() => {
+
+      if (abortController.value) {
+
+        abortController.value.abort();
+
+      }
+
+    });
+
 
     const saveChapter = async () => {
       console.log("sate=========", state.chapter);
@@ -361,7 +444,8 @@ export default {
       dialogTitle,
       openDialog,
       confirmParams,
-      getActionName
+      getActionName,
+      stopAI,
     };
   },
 };
@@ -501,7 +585,7 @@ a.redBtn:hover {
   background: #dfdfdf;
 }
 .log_code {
-  *padding-bottom: 25px;
+  padding-bottom: 25px;
 }
 .user_l .btn_red {
   width: 100%;
@@ -542,7 +626,6 @@ a.redBtn:hover {
 }
 .fast_list li {
   display: inline-block;
-  *display: inline;
   zoom: 1;
 }
 .fast_list li .img {
