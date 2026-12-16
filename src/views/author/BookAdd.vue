@@ -60,6 +60,7 @@
                     <el-upload
                       class="avatar-uploader"
                       :action="baseUrl + '/front/resource/image'"
+                      :headers="uploadHeaders"
                       :show-file-list="false"
                       :on-success="handleAvatarSuccess"
                       :before-upload="beforeAvatarUpload"
@@ -143,6 +144,7 @@ import { useRouter, useRoute } from "vue-router";
 import { ElMessage } from "element-plus";
 import { publishBook } from "@/api/author";
 import { listCategorys } from "@/api/book";
+import { getToken } from "@/utils/auth";
 import AuthorHeader from "@/components/author/Header.vue";
 import picUpload from "@/assets/images/pic_upload.png";
 export default {
@@ -160,6 +162,9 @@ export default {
       baseUrl: process.env.VUE_APP_BASE_API_URL,
       imgBaseUrl: process.env.VUE_APP_BASE_IMG_URL,
     });
+
+    // el-upload 自带请求不走 axios 拦截器，需手动带上登录 token
+    const uploadHeaders = { Authorization: getToken() };
 
     onMounted(() => {
       loadCategoryList()
@@ -217,6 +222,7 @@ export default {
 
     return {
       ...toRefs(state),
+      uploadHeaders,
       picUpload,
       beforeAvatarUpload,
       handleAvatarSuccess,
