@@ -13,6 +13,9 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
+# npm 产物（项目使用 yarn，忽略 package-lock.json）
+package-lock.json
+
 # Editor directories and files
 .idea
 .vscode
